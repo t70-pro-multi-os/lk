@@ -29,8 +29,28 @@ $(OUT)/lk.bin: $(OUT)/gen/lk.ld $(EXTRA) $(wildcard src/*.h) build.mk
 	$(MAKE) -f build.mk SRC=$(OUT)/gen OUT=$(OUT)/build STOCK_LAYOUT=0 EXTRA="$(EXTRA)" XCFLAGS="$(XCFLAGS)"
 	cp $(OUT)/build/lk.bin $@
 
-$(OUT)/lk.img: $(OUT)/lk.bin
-	$(PYTHON) tools/lk_img.py repack $(STOCK_LK_IMG) $@ lk=$<
+# bl2_ext: load GenieZone with the PSCI context_id fix (bl2/gz_psci.S at 0x380,
+# called from gz_part_load_image's load_partition call; tools/bl2_patch.py).
+CROSS ?= aarch64-linux-gnu-
+$(OUT)/bl2/gz_psci.bin: bl2/gz_psci.S
+	@mkdir -p $(dir $@)
+	$(CROSS)as -march=armv8-a -o $(OUT)/bl2/gz_psci.o $<
+	$(CROSS)ld -nostdlib -static --build-id=none -Ttext=0x380 -e t70_gz_load \
+		--defsym load_partition=0x60a14 --defsym lk_printf=0x5d898 \
+		-o $(OUT)/bl2/gz_psci.elf $(OUT)/bl2/gz_psci.o
+	$(CROSS)objcopy -O binary -j .text $(OUT)/bl2/gz_psci.elf $@
+
+$(OUT)/bl2_ext.bin: $(OUT)/stock/parts.json $(OUT)/bl2/gz_psci.bin tools/bl2_patch.py
+	$(PYTHON) tools/bl2_patch.py $(OUT)/stock/03-bl2_ext.bin $(OUT)/bl2/gz_psci.bin $@
+
+$(OUT)/lk.img: $(OUT)/lk.bin $(OUT)/bl2_ext.bin
+	$(PYTHON) tools/lk_img.py repack $(STOCK_LK_IMG) $@ lk=$< bl2_ext=$(OUT)/bl2_ext.bin
+
+# The bl2_ext gz routine on the stock gz.img (Firmware/gz.img of the V1.08
+# package) in Unicorn.
+gztest: $(OUT)/bl2_ext.bin
+	@test -n "$(STOCK_GZ_IMG)" || { echo "set STOCK_GZ_IMG to the stock gz.img (sha256 7fe3c74e...9148)"; exit 1; }
+	$(PYTHON) tests/bl2_gz_test.py $(OUT)/bl2_ext.bin $(STOCK_GZ_IMG)
 
 check: $(OUT)/stock/parts.json
 	$(PYTHON) tools/lk_disasm.py $(OUT)/stock/00-lk.bin $(OUT)/gen-stock >/dev/null
@@ -62,4 +82,4 @@ demo: $(OUT)/stock/parts.json
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all check relocheck test demo clean
+.PHONY: all check relocheck test gztest demo clean

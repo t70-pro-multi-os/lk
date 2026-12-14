@@ -151,4 +151,9 @@ void t70_usb_stop(void)
 		   R32(USBGCSR), R32(QISAR), R32(TQCSR(1)), R32(RQCSR(1)), R8(POWER));
 
 	lk_usb_phy_off();
+	/* Fastboot stopped the AP watchdog to avoid a reset during a long flash.
+	 * This path leaves fastboot for image loading/boot: restore the stock
+	 * 30 s watchdog so a stalled hand-over can reset instead of remaining
+	 * powered indefinitely. lk_wdt_enable(1) also kicks it. */
+	lk_wdt_enable(1);
 }

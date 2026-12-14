@@ -51,6 +51,21 @@ opens the menu (volume moves, power selects):
   libavb does when vbmeta has verification disabled ("t70: avb" in the log,
   `src/avb.c`). A locked tablet is unchanged.
 - Restart, Power off
+- GenieZone keeps the PSCI context_id (`bl2/gz_psci.S`, the one change to
+  `bl2_ext`): the stock hypervisor starts a core the OS turns on (CPU_ON) or
+  that wakes from a power-down suspend with x0 = 0 instead of the caller's
+  context_id. Linux passes 0 and never reads it; Windows takes its per-core
+  start block from x0, so it ran on one core. bl2_ext's gz load
+  (gz_part_load_image's `load_partition` call at 0x15a98) now goes through a
+  routine in the zero padding at 0x380 that, when the loaded image is the stock
+  V1.08 "gz" (13 instruction words and the padding checked), adds the missing
+  store after GenieZone clears the target core's register frame (15 words) and
+  cleans the cache; anything else is left as loaded ("t70: gz psci ..." in the
+  log). The gz partitions stay stock and both slots get the fix. Analysis and
+  the emulated stock/patched comparison: Mu-Silicium
+  `Platforms/Teclast/t70proPkg/Docs/gz-psci-context.md`; here `make gztest`
+  runs the routine on the stock gz.img in Unicorn (the result must equal that
+  patch byte for byte).
 
 Power still held from switching the tablet on does not open the menu; a
 volume key held while booting does (the stock lk's own key boot modes,
@@ -102,7 +117,9 @@ This repository contains no MediaTek code. At build time:
    `hooks.txt` replaces a few stock instructions with calls into `src/`.
 4. `build.mk` assembles the generated source, compiles `src/*.c`, links them
    with the generated layout and `tools/lk_img.py` packs `out/lk.img` with the
-   other stock stages (`bl2_ext`, `aee`, device trees, certificates) unchanged.
+   other stock stages (`aee`, device trees, certificates) unchanged and
+   `bl2_ext` with only the gz load routine (`tools/bl2_patch.py`: stock
+   payload and call site checked, routine placed at 0x380, one call changed).
 
 `make relocheck` compares the result with the stock payload: every stock
 branch, literal, adrp pair, pointer and jump-table entry must still reach its
@@ -116,6 +133,7 @@ branch, literal, adrp pair, pointer and jump-table entry must still reach its
     make test                                         # menu logic, host compiler
     make demo STOCK_LK_IMG=/path/to/stock/lk.img      # pictures of the screens -> out/demo/
     make OUT=out/diag DIAG=1 STOCK_LK_IMG=/path/to/stock/lk.img   # diagnostic build -> out/diag/lk.img
+    make gztest STOCK_LK_IMG=... STOCK_GZ_IMG=/path/to/stock/gz.img # bl2_ext gz routine in Unicorn
 
 Stock `lk.img`: sha256 `18f56d90f25692f8547840b644f405aae7769a97e780acbdf7f076b737c20846`,
 `lk` payload sha256 `05e0155f32c46109cad92b46e65d4943852b91c84d19c99d2e52d49443cf33b4`.

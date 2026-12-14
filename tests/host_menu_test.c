@@ -605,6 +605,7 @@ int main(void)
 		MUSB32(0xb00) = 0x10001; MUSB32(0x800) = 0x10001; MUSB32(0x808) = 0x1000000;
 		m[0x01] = 0x60;				/* SOFTCONN left on */
 		phy_off = 0;
+		wdt_on = 0;				/* fastboot disabled the AP watchdog */
 		t70_usb_stop();
 		CHECK(MUSB32(0xa4) == 0 && m[0x0b] == 0 && m[0x06] == 0 && m[0x08] == 0, "interrupts still enabled");
 		CHECK(MUSB32(0x204) == 0, "HSDMA channel still enabled");
@@ -616,14 +617,17 @@ int main(void)
 		      MUSB32(0xc6c) == 0xff, "QMU interrupts not masked");
 		CHECK(!(m[0x01] & 0x40), "SOFTCONN still on");
 		CHECK(phy_off == 1 && phy_off_l1intm == 0, "PHY not powered down, or before the controller was cleared");
+		CHECK(wdt_on == 1, "AP watchdog not restored on fastboot hand-over");
 
 		name = "usb stop: a queue that does not stop does not hang the boot";
 		MUSB32(0xa00) = 0x8001; MUSB32(0xa04) = 0x5678;
 		musb_stuck = 1; phy_off = 0; t0 = now_us;
+		wdt_on = 0;
 		t70_usb_stop();
 		musb_stuck = 0;
 		CHECK(phy_off == 1 && now_us - t0 <= 11000, "waited too long for the queue");
 		CHECK(MUSB32(0xa04) == 0x5678, "descriptors of a running queue cleared");
+		CHECK(wdt_on == 1, "AP watchdog not restored with a stuck USB queue");
 	}
 
 	name = "avb: header sizes";
