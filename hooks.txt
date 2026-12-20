@@ -51,3 +51,8 @@
 # errors ALLOW_VERIFICATION_ERROR does not let through), the requested
 # partitions loaded as they are, sized by their image headers (src/avb.c).
 05b3e4 1: bl t70_avb_slot_verify
+
+# GZ's final mapping export invokes HVC from LK. In explicit native NoGZ mode
+# there is no GZ endpoint, so return to boot_linux_fdt and keep the normal SMC.
+# The parsed GZ_INFO must say disabled and carry LK's expected NoGZ marker.
+01ec70 1: b t70_gz_finalize
